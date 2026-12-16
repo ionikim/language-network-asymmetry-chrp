@@ -1,0 +1,14 @@
+*
+!/.gitignore
+!/README.md
+!/requirements.txt
+!/01_statistics/
+!/01_statistics/README.md
+!/01_statistics/*.R
+!/02_machine_learning/
+!/02_machine_learning/README.md
+!/02_machine_learning/*.py
+!/data/
+!/data/README.md
+!/docs/
+!/docs/*.md
