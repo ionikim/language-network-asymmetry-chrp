@@ -12,7 +12,7 @@ This folder contains the Python pipeline for repeated nested cross-validation cl
 | `01_run_repeated_lr.py` | Repeated 10x10 nested CV for L2 logistic regression across feature sets |
 | `02_run_repeated_svm_xgb.py` | Repeated 10x10 nested CV for RBF-SVM and XGBoost |
 | `03_run_model.py` | Label permutation tests, bootstrap CIs, and Haufe activation patterns |
-| `04_run_hamdan_check.py` | Label-shuffle sanity check |
+| `04_run_hamdan_check.py` | Confound-preserving feature-shuffling check (following Hamdan et al., 2023) |
 | `05_make_figures.py` | Classification and Haufe interpretation figures |
 
 ## Usage
