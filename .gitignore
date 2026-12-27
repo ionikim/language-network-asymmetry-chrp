@@ -1,13 +1,18 @@
+# Strict allow-list: block all raw clinical/imaging data, OOF predictions, and caches by default
 *
 !/.gitignore
 !/README.md
 !/requirements.txt
-!/01_statistics/
-!/01_statistics/README.md
-!/01_statistics/*.R
-!/02_machine_learning/
-!/02_machine_learning/README.md
-!/02_machine_learning/*.py
+!/utils/
+!/utils/*.py
+!/1_statistics/
+!/1_statistics/*.R
+!/2_machine_learning/
+!/2_machine_learning/*.py
+!/figures/
+!/figures/*.png
+!/figures/*.pdf
+!/figures/*.md
 !/data/
 !/data/README.md
 !/docs/

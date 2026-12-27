@@ -1,18 +1,16 @@
-"""Load and merge graph asymmetry features and clinical variables for ML."""
+"""Data loading, L-R asymmetry computation, clinical merge, and integrity assertions."""
 from __future__ import annotations
+
+from typing import Tuple
 
 import numpy as np
 import pandas as pd
 
-from ml_config import (
+from config import (
     ALL_NON_DUP_MODULES,
     COCO_XLSX,
     CONFOUND_COLS,
-    EXPECTED_N_ALL,
-    EXPECTED_N_CHRP,
-    EXPECTED_N_FEP,
-    EXPECTED_N_HC,
-    EXPECTED_N_PRIMARY,
+    FETZ_COV_XLSX,
     FETZ_XLSX,
     GRAPH_CSV,
     PRIMARY4_METRICS,
@@ -25,6 +23,7 @@ from ml_config import (
 
 
 def _clean_subject_id(series: pd.Series) -> pd.Series:
+    """Normalize numeric/string IDs (e.g., '1003.0' -> '1003') to match table1_clinical.R."""
     return series.astype(str).str.strip().str.replace(r"\.0$", "", regex=True)
 
 
@@ -33,19 +32,16 @@ def _to_numeric(series: pd.Series) -> pd.Series:
 
 
 def _load_graph_with_asymmetry() -> pd.DataFrame:
-    """Load ComBat Th03 graph CSV, verify exact Lv2_LanguageMotor duplicate, and compute L-R."""
-    if not GRAPH_CSV.exists():
-        raise FileNotFoundError(f"Graph dataset not found: {GRAPH_CSV}")
-
+    """Load Th03 ComBat graph CSV, verify duplicates, and compute L - R asymmetry features."""
     graph_df = pd.read_csv(GRAPH_CSV)
     graph_df["site"] = graph_df["site"].astype(str).str.strip()
     graph_df["id_clean"] = graph_df["subject"].astype(str).str.split("_").str[0].str.strip()
     graph_df["site_FETZ"] = (graph_df["site"] == "FETZ").astype(float)
 
-    assert len(graph_df) == EXPECTED_N_ALL, f"Expected {EXPECTED_N_ALL} subjects, got {len(graph_df)}"
+    # Integrity beacons: verify expected cohort size and exact Lv2_LanguageMotor duplicate.
+    assert len(graph_df) == 200, f"Expected 200 subjects, got {len(graph_df)}"
     group_counts = graph_df["group_label"].value_counts().to_dict()
-    expected_counts = {"CHR-P": EXPECTED_N_CHRP, "HC": EXPECTED_N_HC, "FEP": EXPECTED_N_FEP}
-    assert group_counts == expected_counts, f"Unexpected cohort counts: {group_counts}"
+    assert group_counts == {"CHR-P": 96, "HC": 91, "FEP": 13}, f"Unexpected counts: {group_counts}"
 
     for metric in PRIMARY4_METRICS:
         for hemi in ("Left", "Right"):
@@ -55,14 +51,14 @@ def _load_graph_with_asymmetry() -> pd.DataFrame:
             ).abs().max()
             assert dup_diff < 1e-12, f"Expected exact duplicate for {metric} {hemi}, got diff={dup_diff}"
 
-    asymmetry_cols = {
-        lr_col_name(metric, module): (
-            graph_df[hemi_col_name(metric, module, "Left")]
-            - graph_df[hemi_col_name(metric, module, "Right")]
-        )
-        for metric in PRIMARY4_METRICS
-        for module in ALL_NON_DUP_MODULES
-    }
+    # Compute L - R asymmetry columns for all 8 non-duplicate modules x 4 primary metrics.
+    asymmetry_cols = {}
+    for metric in PRIMARY4_METRICS:
+        for module in ALL_NON_DUP_MODULES:
+            left_col = hemi_col_name(metric, module, "Left")
+            right_col = hemi_col_name(metric, module, "Right")
+            asymmetry_cols[lr_col_name(metric, module)] = graph_df[left_col] - graph_df[right_col]
+
     graph_df = pd.concat([graph_df, pd.DataFrame(asymmetry_cols, index=graph_df.index)], axis=1)
 
     required_cols = CONFOUND_COLS + PRIMARY_26_COLS + SENSITIVITY_32_COLS + SEPARATE_LR_52_COLS
@@ -78,13 +74,13 @@ def _extract_site_clinical(
     n_cols: list[str],
     lang_map: dict[str, str],
 ) -> pd.DataFrame:
-    """Extract standardized SIPS (P1-P5, N1-N6) and language (RWT, PPVT) scores for one site."""
+    """Extract standardized SIPS (P1-P5, N1-N6) and language (RWT, PPVT raw & PR) scores for one site."""
     out = pd.DataFrame({"id_clean": _clean_subject_id(raw_df["id"]), "site": site_name})
 
-    p_frame = pd.DataFrame({f"P{idx}": _to_numeric(raw_df[col]) for idx, col in enumerate(p_cols, start=1)})
-    n_frame = pd.DataFrame({f"N{idx}": _to_numeric(raw_df[col]) for idx, col in enumerate(n_cols, start=1)})
+    p_frame = pd.DataFrame({f"P{i}": _to_numeric(raw_df[col]) for i, col in enumerate(p_cols, start=1)})
+    n_frame = pd.DataFrame({f"N{i}": _to_numeric(raw_df[col]) for i, col in enumerate(n_cols, start=1)})
 
-    # Require all items present for total score (matches rowSums default na.rm=FALSE in R)
+    # Require all items present for total score (matches rowSums() default na.rm=FALSE in R scripts).
     out["SIPS_P_total"] = p_frame.sum(axis=1, min_count=len(p_cols))
     out["SIPS_N_total"] = n_frame.sum(axis=1, min_count=len(n_cols))
     max_p = p_frame.max(axis=1, skipna=False)
@@ -96,11 +92,12 @@ def _extract_site_clinical(
 
     for target_col, source_col in lang_map.items():
         out[target_col] = _to_numeric(raw_df[source_col])
+
     return out
 
 
 def _load_clinical_table() -> pd.DataFrame:
-    """Load site-common SIPS, RWT, and PPVT scores across CocoPsy and FETZ."""
+    """Load site-common SIPS, RWT, and PPVT scores matching table1_clinical.R & h3_language.R."""
     coco_raw = pd.read_excel(COCO_XLSX)
     fetz_raw = pd.read_excel(FETZ_XLSX, sheet_name="behavior")
 
@@ -124,15 +121,15 @@ def _load_clinical_table() -> pd.DataFrame:
     coco_clin = _extract_site_clinical(
         coco_raw,
         site_name="CocoPsy",
-        p_cols=[f"sisop{idx}_t" for idx in range(1, 6)],
-        n_cols=[f"sison{idx}_t" for idx in range(1, 7)],
+        p_cols=[f"sisop{i}_t" for i in range(1, 6)],
+        n_cols=[f"sison{i}_t" for i in range(1, 7)],
         lang_map=coco_lang,
     )
     fetz_clin = _extract_site_clinical(
         fetz_raw,
         site_name="FETZ",
-        p_cols=[f"sisop{idx}" for idx in range(1, 6)],
-        n_cols=[f"sison{idx}_t" for idx in range(1, 7)],
+        p_cols=[f"sisop{i}" for i in range(1, 6)],
+        n_cols=[f"sison{i}_t" for i in range(1, 7)],
         lang_map=fetz_lang,
     )
     clinical_df = pd.concat([coco_clin, fetz_clin], ignore_index=True)
@@ -141,28 +138,20 @@ def _load_clinical_table() -> pd.DataFrame:
 
 
 def load_full_dataset() -> pd.DataFrame:
-    """Return merged 200-subject DataFrame (graph + L-R asymmetry + confounds + clinical)."""
+    """Return merged 200-subject DataFrame (graph + L-R asymmetry + confounds + clinical/language)."""
     graph_df = _load_graph_with_asymmetry()
     clinical_df = _load_clinical_table()
     merged = graph_df.merge(clinical_df, on=["id_clean", "site"], how="left", validate="one_to_one")
-    assert len(merged) == EXPECTED_N_ALL, f"Merge altered row count: {len(merged)}"
+    assert len(merged) == 200, f"Merge altered row count: {len(merged)}"
     return merged
 
 
-def split_hc_chrp_and_fep(full_df: pd.DataFrame) -> tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
-    """Split into primary binary cohort (HC=0, CHR-P=1; N=187) and exploratory FEP (n=13)."""
+def split_hc_chrp_and_fep(full_df: pd.DataFrame) -> Tuple[pd.DataFrame, np.ndarray, pd.DataFrame]:
+    """Split into primary binary classification cohort (HC=0, CHR-P=1; N=187) and FEP (n=13)."""
     main_df = full_df[full_df["group_label"].isin(["HC", "CHR-P"])].reset_index(drop=True)
     fep_df = full_df[full_df["group_label"] == "FEP"].reset_index(drop=True)
     y_chrp = (main_df["group_label"] == "CHR-P").astype(int).to_numpy()
 
-    assert len(main_df) == EXPECTED_N_PRIMARY and int(y_chrp.sum()) == EXPECTED_N_CHRP
-    assert len(fep_df) == EXPECTED_N_FEP
+    assert len(main_df) == 187 and int(y_chrp.sum()) == 96, "Unexpected HC/CHR-P split"
+    assert len(fep_df) == 13, "Unexpected FEP count"
     return main_df, y_chrp, fep_df
-
-
-def extract_finite_matrix(df: pd.DataFrame, columns: list[str], label: str) -> np.ndarray:
-    """Extract a 2D float64 matrix and check that all values are finite."""
-    matrix = df[columns].to_numpy(dtype=float)
-    assert matrix.ndim == 2 and matrix.shape == (len(df), len(columns)), f"Unexpected shape for {label}: {matrix.shape}"
-    assert np.all(np.isfinite(matrix)), f"Non-finite values detected in {label}"
-    return matrix
