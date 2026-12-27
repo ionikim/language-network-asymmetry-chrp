@@ -33,18 +33,6 @@ flowchart TD
 
 ---
 
-## Key Figures
-
-### Figure 4 · Classification Performance & Validation (32-Feature Nested LOOCV)
-![Figure 4 Classification](figures/Figure4_Classification.png)
-
-### Figure 5 · Primary L2 LR Out-of-Fold LinearSHAP (Local & Global Metrics)
-![Figure 5 SHAP Explainability](figures/Figure5_SHAP_Explainability.png)
-
-*(Full publication legends are provided in [`figures/Legends_Final_Figures_4_5.md`](figures/Legends_Final_Figures_4_5.md).)*
-
----
-
 ## Repository Structure
 
 ```text
@@ -67,7 +55,7 @@ flowchart TD
 │   ├── 2.2_inference.py            # Bootstrap CIs, Paired DeLong, SIPS, 1,000-refit permutation
 │   ├── 2.3_shap_lr.py              # Exact analytical OOF LinearSHAP (Primary L2 LR)
 │   └── 2.4_figures_4_5.py          # Figure 4 (Classification) & Figure 5 (SHAP) + Legends
-├── figures/                        # Finalized Figures 2–5 (PNG/PDF) and figure legends
+├── figures/                        # Generated publication figures (reproduced via Stage 1 & 2)
 ├── data/README.md                  # Expected input schema for authorized researchers
 └── docs/third-party.md             # Third-party MATLAB tools & local adaptations
 ```
